@@ -62,7 +62,7 @@ final class ClipboardTyper {
         sessions.start(
             text,
             initialDelay: TypingSettings.initialDelay,
-            perCharacterDelay: TypingSettings.delayPerCharacter
+            perCharacterDelay: TypingSettings.characterDelay()
         )
     }
 }

@@ -22,6 +22,9 @@ struct ContentView: View {
     @AppStorage(TypingSettings.repeatedHotkeyActionKey) private var repeatedHotkeyAction: RepeatedHotkeyAction = .stop
     @AppStorage(TypingSettings.initialDelayKey) private var initialDelay: Double = 0.35
     @AppStorage(TypingSettings.perCharacterDelayKey) private var perCharacterDelay: Double = 0.04
+    @AppStorage(TypingSettings.delayModeKey) private var delayMode: TypingDelayMode = .fixed
+    @AppStorage(TypingSettings.minimumDelayMillisecondsKey) private var minimumDelay = TypingSettings.defaultMinimumDelayMilliseconds
+    @AppStorage(TypingSettings.maximumDelayMillisecondsKey) private var maximumDelay = TypingSettings.defaultMaximumDelayMilliseconds
     @AppStorage(TypingSettings.recordingModeKey) private var recordingModeEnabled: Bool = false
     @AppStorage(HotKeySettings.keyCodeKey) private var hotKeyCode: Int = Int(kVK_ANSI_1)
     @AppStorage(HotKeySettings.modifiersKey) private var hotKeyModifiers: Int = Int(cmdKey)
@@ -161,8 +164,45 @@ struct ContentView: View {
                     delaySlider(value: $initialDelay, range: 0.05...1.5, step: 0.01)
                 }
 
-                alignedRow("Per Character:") {
-                    delaySlider(value: $perCharacterDelay, range: 0.01...0.2, step: 0.005)
+                alignedRow("Delay Mode:") {
+                    Picker("Delay Mode", selection: $delayMode) {
+                        ForEach(TypingDelayMode.allCases, id: \.self) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: 180, alignment: .leading)
+                }
+
+                if delayMode == .fixed {
+                    alignedRow("Per Character:") {
+                        delaySlider(value: $perCharacterDelay, range: 0.01...0.2, step: 0.005)
+                    }
+                } else {
+                    alignedRow("Minimum Delay:") {
+                        millisecondsSlider(value: Binding(
+                            get: { minimumDelay },
+                            set: { value in
+                                minimumDelay = value
+                                if maximumDelay < value { maximumDelay = value }
+                            }
+                        ))
+                    }
+                    alignedRow("Maximum Delay:") {
+                        millisecondsSlider(value: Binding(
+                            get: { maximumDelay },
+                            set: { value in
+                                maximumDelay = value
+                                if minimumDelay > value { minimumDelay = value }
+                            }
+                        ))
+                    }
+                    if recordingModeEnabled {
+                        Text("Recording Mode enforces a minimum of 50 ms per character.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
@@ -443,6 +483,15 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             Slider(value: value, in: range, step: step)
             Text("\(value.wrappedValue, specifier: "%.2f")s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func millisecondsSlider(value: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Slider(value: value, in: TypingSettings.randomizedDelayBounds, step: 10)
+            Text("\(Int(value.wrappedValue)) ms")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }

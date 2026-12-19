@@ -11,20 +11,25 @@ final class TypingSessionController {
     private struct Session {
         let text: [Character]
         let initialDelay: TimeInterval
-        let perCharacterDelay: TimeInterval
+        let perCharacterDelay: CharacterDelay
         var position = 0
     }
 
+    private let randomDelay: (ClosedRange<TimeInterval>) -> TimeInterval
     private let keyboardTyper: KeyboardTyping
     private var session: Session?
     private var task: Task<Void, Error>?
     private(set) var state: State = .idle
 
-    init(keyboardTyper: KeyboardTyping) {
+    init(
+        keyboardTyper: KeyboardTyping,
+        randomDelay: @escaping (ClosedRange<TimeInterval>) -> TimeInterval = { Double.random(in: $0) }
+    ) {
         self.keyboardTyper = keyboardTyper
+        self.randomDelay = randomDelay
     }
 
-    func start(_ text: String, initialDelay: TimeInterval, perCharacterDelay: TimeInterval) {
+    func start(_ text: String, initialDelay: TimeInterval, perCharacterDelay: CharacterDelay) {
         stop()
         guard !text.isEmpty else { return }
         session = Session(text: Array(text), initialDelay: initialDelay, perCharacterDelay: perCharacterDelay)
@@ -77,7 +82,7 @@ final class TypingSessionController {
 
     private func scheduleTyping() {
         guard let session else { return }
-        let delay = session.position == 0 ? session.initialDelay : session.perCharacterDelay
+        let delay = session.position == 0 ? session.initialDelay : session.perCharacterDelay.next(using: randomDelay)
         task = Task { @MainActor [weak self] in
             try await Task.sleep(for: .seconds(delay))
             while !Task.isCancelled {

@@ -75,6 +75,48 @@ struct TypingSettingsTests {
         #expect(TypingSettings.repeatedHotkeyAction(in: defaults) == .stop)
     }
 
+    @Test
+    func delayModeDefaultsToFixedAndPreservesExistingDelay() throws {
+        let name = "TypePasteTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(0.12, forKey: TypingSettings.perCharacterDelayKey)
+
+        #expect(TypingSettings.characterDelay(in: defaults) == .fixed(0.12))
+        defaults.set("unknown", forKey: TypingSettings.delayModeKey)
+        #expect(TypingSettings.characterDelay(in: defaults) == .fixed(0.12))
+    }
+
+    @Test
+    func randomizedDelayUsesConfiguredRangeAndRecordingFloor() throws {
+        let name = "TypePasteTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(TypingDelayMode.randomized.rawValue, forKey: TypingSettings.delayModeKey)
+        defaults.set(80.0, forKey: TypingSettings.minimumDelayMillisecondsKey)
+        defaults.set(180.0, forKey: TypingSettings.maximumDelayMillisecondsKey)
+        #expect(TypingSettings.characterDelay(in: defaults) == .randomized(0.08...0.18))
+
+        defaults.set(20.0, forKey: TypingSettings.minimumDelayMillisecondsKey)
+        defaults.set(40.0, forKey: TypingSettings.maximumDelayMillisecondsKey)
+        defaults.set(true, forKey: TypingSettings.recordingModeKey)
+        #expect(TypingSettings.characterDelay(in: defaults) == .randomized(0.05...0.05))
+    }
+
+    @Test
+    func randomizedDelayNormalizesInvalidOrReversedBounds() throws {
+        let name = "TypePasteTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(TypingDelayMode.randomized.rawValue, forKey: TypingSettings.delayModeKey)
+        defaults.set(180.0, forKey: TypingSettings.minimumDelayMillisecondsKey)
+        defaults.set(80.0, forKey: TypingSettings.maximumDelayMillisecondsKey)
+        #expect(TypingSettings.characterDelay(in: defaults) == .randomized(0.08...0.18))
+        defaults.set(900.0, forKey: TypingSettings.minimumDelayMillisecondsKey)
+        defaults.removeObject(forKey: TypingSettings.maximumDelayMillisecondsKey)
+        #expect(TypingSettings.characterDelay(in: defaults) == .randomized(0.18...0.5))
+    }
+
     private func resetTypingSettings(in defaults: UserDefaults) {
         defaults.removeObject(forKey: TypingSettings.initialDelayKey)
         defaults.removeObject(forKey: TypingSettings.perCharacterDelayKey)

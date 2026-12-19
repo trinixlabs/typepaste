@@ -21,7 +21,56 @@ enum RepeatedHotkeyAction: String, CaseIterable {
     }
 }
 
+enum TypingDelayMode: String, CaseIterable {
+    case fixed
+    case randomized
+
+    var title: String {
+        switch self {
+        case .fixed: return "Fixed"
+        case .randomized: return "Randomized"
+        }
+    }
+}
+
+enum CharacterDelay: Equatable {
+    case fixed(TimeInterval)
+    case randomized(ClosedRange<TimeInterval>)
+
+    func next(using random: (ClosedRange<TimeInterval>) -> TimeInterval) -> TimeInterval {
+        switch self {
+        case .fixed(let delay): return delay
+        case .randomized(let range): return random(range)
+        }
+    }
+}
+
 enum TypingSettings {
+    static let delayModeKey = "typing.delayMode"
+    static let minimumDelayMillisecondsKey = "typing.minimumDelayMilliseconds"
+    static let maximumDelayMillisecondsKey = "typing.maximumDelayMilliseconds"
+    static let defaultMinimumDelayMilliseconds = 80.0
+    static let defaultMaximumDelayMilliseconds = 180.0
+    static let randomizedDelayBounds = 10.0...500.0
+
+    static func characterDelay(in defaults: UserDefaults = .standard) -> CharacterDelay {
+        let mode = defaults.string(forKey: delayModeKey).flatMap(TypingDelayMode.init(rawValue:)) ?? .fixed
+        guard mode == .randomized else { return .fixed(delayPerCharacter(in: defaults)) }
+
+        func milliseconds(forKey key: String, fallback: Double) -> Double {
+            let value = defaults.double(forKey: key)
+            guard value.isFinite, value > 0 else { return fallback }
+            return min(max(value, randomizedDelayBounds.lowerBound), randomizedDelayBounds.upperBound)
+        }
+
+        let first = milliseconds(forKey: minimumDelayMillisecondsKey, fallback: defaultMinimumDelayMilliseconds)
+        let second = milliseconds(forKey: maximumDelayMillisecondsKey, fallback: defaultMaximumDelayMilliseconds)
+        let floor = defaults.bool(forKey: recordingModeKey) ? recordingPerCharacterDelay : 0
+        let lower = max(min(first, second) / 1000, floor)
+        let upper = max(max(first, second) / 1000, floor)
+        return .randomized(lower...upper)
+    }
+
     static let repeatedHotkeyActionKey = "typing.repeatedHotkeyAction"
 
     static var repeatedHotkeyAction: RepeatedHotkeyAction {
@@ -49,12 +98,13 @@ enum TypingSettings {
     }
 
     static var delayPerCharacter: TimeInterval {
-        let value = UserDefaults.standard.double(forKey: perCharacterDelayKey)
+        delayPerCharacter(in: .standard)
+    }
+
+    private static func delayPerCharacter(in defaults: UserDefaults) -> TimeInterval {
+        let value = defaults.double(forKey: perCharacterDelayKey)
         let base = value > 0 ? value : 0.04
-        if isRecordingModeEnabled {
-            return max(base, recordingPerCharacterDelay)
-        }
-        return base
+        return defaults.bool(forKey: recordingModeKey) ? max(base, recordingPerCharacterDelay) : base
     }
 
     static var isRecordingModeEnabled: Bool {
