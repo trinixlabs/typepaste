@@ -15,8 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var actionPerformer = TypePasteActionPerformer(typingActionHandler: typingActionHandler)
     private var hotKeyManager: HotKeyManager?
     private var hotKeyObserver: NSObjectProtocol?
-    private var appliedHotKeyRegistrations: [HotKeyRegistration] = []
-    private var lastHotKeyInputs: (keyCode: Int, modifiers: Int, snippetsData: Data?)?
+    private var hotKeyUpdateCache = HotKeyUpdateCache()
 
     override init() {
         self.typingActionHandler = ClipboardTyper()
@@ -57,32 +56,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateHotKeyFromSettings() {
-        // Hotkey registrations are a pure function of these three values, so an
-        // unchanged fingerprint means nothing to recompute — unrelated defaults
-        // writes (e.g. delay sliders) can return without decoding the snippet data.
         let defaults = UserDefaults.standard
-        let inputs = (
+        let inputs = HotKeyInputs(
             keyCode: defaults.integer(forKey: HotKeySettings.keyCodeKey),
             modifiers: defaults.integer(forKey: HotKeySettings.modifiersKey),
             snippetsData: defaults.data(forKey: SnippetLibrarySettings.snippetsKey)
         )
-        if let lastHotKeyInputs, lastHotKeyInputs == inputs { return }
-        lastHotKeyInputs = inputs
-
-        let registrations = currentHotKeyRegistrations()
-        // A changed fingerprint can still produce identical registrations (e.g.
-        // editing a snippet's text), so skip the Carbon re-registration too.
-        guard registrations != appliedHotKeyRegistrations else { return }
-        appliedHotKeyRegistrations = registrations
-
-        if let hotKeyManager {
-            hotKeyManager.update(registrations: registrations)
-        } else {
-            hotKeyManager = HotKeyManager(registrations: registrations)
-            hotKeyManager?.onHotKeyPressed = { [weak self] id in
+        hotKeyUpdateCache.update(inputs: inputs, registrations: {
+            currentHotKeyRegistrations()
+        }, apply: { registrations in
+            if let hotKeyManager {
+                return hotKeyManager.update(registrations: registrations)
+            }
+            let manager = HotKeyManager(registrations: registrations)
+            manager.onHotKeyPressed = { [weak self] id in
                 self?.performAction(withID: id)
             }
-        }
+            hotKeyManager = manager
+            return manager.isFullyRegistered(for: registrations)
+        })
     }
 
     private func currentHotKeyRegistrations() -> [HotKeyRegistration] {

@@ -27,9 +27,17 @@ final class HotKeyManager {
         }
     }
 
-    func update(registrations: [HotKeyRegistration]) {
+    func update(registrations: [HotKeyRegistration]) -> Bool {
+        if handlerRef == nil {
+            installEventHandler()
+        }
         unregisterHotKeys()
         registerHotKeys(registrations)
+        return isFullyRegistered(for: registrations)
+    }
+
+    func isFullyRegistered(for registrations: [HotKeyRegistration]) -> Bool {
+        handlerRef != nil && registrations.allSatisfy { hotKeyRefs[$0.id] != nil }
     }
 
     private func installEventHandler() {
@@ -112,5 +120,36 @@ private extension String {
             result = (result << 8) + FourCharCode(scalar.value)
         }
         return result
+    }
+}
+
+struct HotKeyInputs: Equatable {
+    let keyCode: Int
+    let modifiers: Int
+    let snippetsData: Data?
+}
+
+struct HotKeyUpdateCache {
+    private var lastInputs: HotKeyInputs?
+    private var appliedRegistrations: [HotKeyRegistration]?
+
+    mutating func update(
+        inputs: HotKeyInputs,
+        registrations: () -> [HotKeyRegistration],
+        apply: ([HotKeyRegistration]) -> Bool
+    ) {
+        guard inputs != lastInputs else { return }
+        let desired = registrations()
+        if desired == appliedRegistrations {
+            lastInputs = inputs
+            return
+        }
+
+        // Applying can replace existing registrations even when it only partly succeeds.
+        lastInputs = nil
+        appliedRegistrations = nil
+        guard apply(desired) else { return }
+        appliedRegistrations = desired
+        lastInputs = inputs
     }
 }
