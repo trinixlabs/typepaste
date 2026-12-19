@@ -5,6 +5,13 @@
 //  Created by Tim Haselaars on 03/02/2026.
 //
 
+//
+//  KeyboardTyper.swift
+//  TypePaste
+//
+//  Created by Tim Haselaars on 03/02/2026.
+//
+
 import ApplicationServices
 import Foundation
 
@@ -14,12 +21,14 @@ final class KeyboardTyper {
 
     var hasPressedModifiers: Bool {
         let flags = CGEventSource.flagsState(.hidSystemState)
-        return !flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty
+        return !flags.intersection([
+            .maskCommand, .maskControl, .maskAlternate, .maskShift
+        ]).isEmpty
     }
 
     func typeCharacter(_ character: Character) {
         guard let eventSource else { return }
-        let unicodeScalars = Array(String(character).utf16)
+        let unicodeScalars = Array(character.utf16)
 
         if let keyDown = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true) {
             keyDown.flags = []

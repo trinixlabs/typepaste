@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var actionPerformer = TypePasteActionPerformer(typingActionHandler: typingActionHandler)
     private var hotKeyManager: HotKeyManager?
     private var hotKeyObserver: NSObjectProtocol?
+    private var hotKeyUpdateCache = HotKeyUpdateCache()
 
     override init() {
         self.typingActionHandler = ClipboardTyper()
@@ -55,16 +56,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateHotKeyFromSettings() {
-        let registrations = currentHotKeyRegistrations()
-
-        if let hotKeyManager {
-            hotKeyManager.update(registrations: registrations)
-        } else {
-            hotKeyManager = HotKeyManager(registrations: registrations)
-            hotKeyManager?.onHotKeyPressed = { [weak self] id in
+        let defaults = UserDefaults.standard
+        let inputs = HotKeyInputs(
+            keyCode: defaults.integer(forKey: HotKeySettings.keyCodeKey),
+            modifiers: defaults.integer(forKey: HotKeySettings.modifiersKey),
+            snippetsData: defaults.data(forKey: SnippetLibrarySettings.snippetsKey)
+        )
+        hotKeyUpdateCache.update(inputs: inputs, registrations: {
+            currentHotKeyRegistrations()
+        }, apply: { registrations in
+            if let hotKeyManager {
+                return hotKeyManager.update(registrations: registrations)
+            }
+            let manager = HotKeyManager(registrations: registrations)
+            manager.onHotKeyPressed = { [weak self] id in
                 self?.performAction(withID: id)
             }
-        }
+            hotKeyManager = manager
+            return manager.isFullyRegistered(for: registrations)
+        })
     }
 
     private func currentHotKeyRegistrations() -> [HotKeyRegistration] {
