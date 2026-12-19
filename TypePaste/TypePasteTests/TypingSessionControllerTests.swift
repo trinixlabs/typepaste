@@ -5,11 +5,38 @@ import Testing
 @MainActor
 struct TypingSessionControllerTests {
     @Test
+    func randomizedDelayIsSampledForEachCharacterGap() async throws {
+        let keyboard = TestKeyboardTyper()
+        var sampledRanges: [ClosedRange<TimeInterval>] = []
+        let controller = TypingSessionController(keyboardTyper: keyboard, randomDelay: { range in
+            sampledRanges.append(range)
+            return sampledRanges.count.isMultiple(of: 2) ? range.upperBound : range.lowerBound
+        })
+        controller.start("abc", initialDelay: 0.001, perCharacterDelay: .randomized(0.001...0.002))
+        try await waitFor { controller.state == .idle }
+
+        #expect(keyboard.output == "abc")
+        #expect(sampledRanges == [0.001...0.002, 0.001...0.002])
+    }
+
+    @Test
+    func fixedDelayDoesNotSampleRandomness() async throws {
+        let keyboard = TestKeyboardTyper()
+        let controller = TypingSessionController(keyboardTyper: keyboard, randomDelay: { _ in
+            Issue.record("Fixed delay should not sample randomness")
+            return 0
+        })
+        controller.start("abc", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
+        try await waitFor { controller.state == .idle }
+        #expect(keyboard.output == "abc")
+    }
+
+    @Test
     func typesUnicodeEmojiAndMultilineTextExactlyOnce() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
         let text = "Hello\nПривет 👩🏽‍💻 e\u{301}\t!"
-        controller.start(text, initialDelay: 0.001, perCharacterDelay: 0.001)
+        controller.start(text, initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
 
         try await waitFor { controller.state == .idle }
 
@@ -20,7 +47,7 @@ struct TypingSessionControllerTests {
     func stoppingDuringInitialDelayEmitsNothing() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.04, perCharacterDelay: 0.001)
+        controller.start("abc", initialDelay: 0.04, perCharacterDelay: .fixed(0.001))
         #expect(controller.handleRepeatedHotkey(.stop))
         try await Task.sleep(for: .milliseconds(70))
 
@@ -33,7 +60,7 @@ struct TypingSessionControllerTests {
     func stoppingBetweenCharactersInvalidatesPendingWork() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.001, perCharacterDelay: 0.05)
+        controller.start("abc", initialDelay: 0.001, perCharacterDelay: .fixed(0.05))
         try await waitFor { keyboard.output == "a" }
         controller.handleRepeatedHotkey(.stop)
         try await Task.sleep(for: .milliseconds(80))
@@ -45,14 +72,14 @@ struct TypingSessionControllerTests {
     func triplePressStartsFreshSessionAndRapidStopPressesDoNotLeak() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("old", initialDelay: 0.03, perCharacterDelay: 0.001)
+        controller.start("old", initialDelay: 0.03, perCharacterDelay: .fixed(0.001))
         controller.handleRepeatedHotkey(.stop)
-        controller.start("new", initialDelay: 0.001, perCharacterDelay: 0.001)
+        controller.start("new", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
         try await waitFor { controller.state == .idle }
         #expect(keyboard.output == "new")
 
         for _ in 0..<100 {
-            controller.start("stale", initialDelay: 0.001, perCharacterDelay: 0.001)
+            controller.start("stale", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
             controller.handleRepeatedHotkey(.stop)
         }
         try await Task.sleep(for: .milliseconds(40))
@@ -63,7 +90,7 @@ struct TypingSessionControllerTests {
     func pauseDuringInitialDelayRetainsTheSession() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.03, perCharacterDelay: 0.001)
+        controller.start("abc", initialDelay: 0.03, perCharacterDelay: .fixed(0.001))
         controller.handleRepeatedHotkey(.pauseResume)
         try await Task.sleep(for: .milliseconds(50))
         #expect(controller.state == .paused)
@@ -78,7 +105,7 @@ struct TypingSessionControllerTests {
     func pauseResumePreservesExactPositionAcrossRapidToggles() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("a👩🏽‍💻\nb", initialDelay: 0.001, perCharacterDelay: 0.05)
+        controller.start("a👩🏽‍💻\nb", initialDelay: 0.001, perCharacterDelay: .fixed(0.05))
         try await waitFor { keyboard.output == "a" }
         controller.handleRepeatedHotkey(.pauseResume)
         try await Task.sleep(for: .milliseconds(80))
@@ -97,7 +124,7 @@ struct TypingSessionControllerTests {
     func restartPreservesAlreadyTypedTextAndInvalidatesOldTask() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.001, perCharacterDelay: 0.04)
+        controller.start("abc", initialDelay: 0.001, perCharacterDelay: .fixed(0.04))
         try await waitFor { keyboard.output == "a" }
         controller.handleRepeatedHotkey(.restart)
         try await waitFor { controller.state == .idle }
@@ -109,7 +136,7 @@ struct TypingSessionControllerTests {
     func rapidRestartsBeforeInitialDelayProduceOnlyOneSession() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.02, perCharacterDelay: 0.001)
+        controller.start("abc", initialDelay: 0.02, perCharacterDelay: .fixed(0.001))
         for _ in 0..<100 {
             controller.handleRepeatedHotkey(.restart)
         }
@@ -121,7 +148,7 @@ struct TypingSessionControllerTests {
     func switchingModesWhilePausedUsesTheNewAction() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("abc", initialDelay: 0.001, perCharacterDelay: 0.04)
+        controller.start("abc", initialDelay: 0.001, perCharacterDelay: .fixed(0.04))
         try await waitFor { keyboard.output == "a" }
         controller.handleRepeatedHotkey(.pauseResume)
         controller.handleRepeatedHotkey(.restart)
@@ -138,12 +165,12 @@ struct TypingSessionControllerTests {
         let keyboard = TestKeyboardTyper()
         keyboard.hasPressedModifiers = true
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("old", initialDelay: 0.001, perCharacterDelay: 0.001)
+        controller.start("old", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
         try await Task.sleep(for: .milliseconds(30))
         #expect(keyboard.output.isEmpty)
         controller.stop()
         keyboard.hasPressedModifiers = false
-        controller.start("new", initialDelay: 0.001, perCharacterDelay: 0.001)
+        controller.start("new", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
         try await waitFor { controller.state == .idle }
         #expect(keyboard.output == "new")
     }
@@ -152,10 +179,10 @@ struct TypingSessionControllerTests {
     func replacingPausedSessionWithSnippetDoesNotResumeOldText() async throws {
         let keyboard = TestKeyboardTyper()
         let controller = TypingSessionController(keyboardTyper: keyboard)
-        controller.start("old", initialDelay: 0.001, perCharacterDelay: 0.04)
+        controller.start("old", initialDelay: 0.001, perCharacterDelay: .fixed(0.04))
         try await waitFor { keyboard.output == "o" }
         controller.handleRepeatedHotkey(.pauseResume)
-        controller.start("snippet", initialDelay: 0.001, perCharacterDelay: 0.001)
+        controller.start("snippet", initialDelay: 0.001, perCharacterDelay: .fixed(0.001))
         try await waitFor { controller.state == .idle }
         #expect(keyboard.output == "osnippet")
     }
