@@ -32,7 +32,7 @@ enum TypePasteSettingsTab: String, CaseIterable, Identifiable {
     var preferredWindowSize: NSSize {
         switch self {
         case .general:
-            return NSSize(width: 840, height: 620)
+            return NSSize(width: 840, height: 840)
         case .snippets:
             return NSSize(width: 840, height: 680)
         case .about:

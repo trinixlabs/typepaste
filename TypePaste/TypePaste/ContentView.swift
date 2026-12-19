@@ -67,6 +67,7 @@ struct ContentView: View {
                         "Resolved settings window number=\(window.windowNumber) frame=\(window.frame.debugDescription, privacy: .public)"
                     )
                     settingsWindow = window
+                    resizeWindow(for: selectedTab)
                 }
             }
         )
